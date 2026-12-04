@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#1f3a5f">
+<script>
+/* применяем сохранённую тему до отрисовки, чтобы не мигало */
+try { var t = (JSON.parse(localStorage.getItem('history_app_v1')) || {}).theme; if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t); } catch (e) {}
+</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -17,12 +21,19 @@
   --ok: #1f9d55; --ok-bg: #e5f6ec; --bad: #d64545; --bad-bg: #fdeaea; --alt: #e7edf6;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #11161d; --card: #1a222d; --text: #e6ebf2; --muted: #98a4b5;
     --accent: #4f86c6; --accent-text: #0c1117; --line: #2a3441;
     --ok: #4cc380; --ok-bg: #16301f; --bad: #ff7b7b; --bad-bg: #3a1c1c; --alt: #263243;
   }
 }
+:root[data-theme="dark"] {
+  --bg: #11161d; --card: #1a222d; --text: #e6ebf2; --muted: #98a4b5;
+  --accent: #4f86c6; --accent-text: #0c1117; --line: #2a3441;
+  --ok: #4cc380; --ok-bg: #16301f; --bad: #ff7b7b; --bad-bg: #3a1c1c; --alt: #263243;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text);
   font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; font-size: 16px; line-height: 1.45; }
@@ -32,7 +43,9 @@ header#top { position: sticky; top: 0; z-index: 5; display: flex; align-items: c
 button { font: inherit; color: inherit; }
 button.icon { background: transparent; border: 0; color: var(--accent-text); font-size: 24px; width: 36px; height: 36px; padding: 0; }
 button.chip { background: rgba(255,255,255,.2); color: var(--accent-text); border: 0; border-radius: 16px; padding: 6px 12px; font-size: 14px; white-space: nowrap; }
-@media (prefers-color-scheme: dark) { button.chip { background: rgba(0,0,0,.2); } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) button.chip { background: rgba(0,0,0,.2); } }
+:root[data-theme="dark"] button.chip { background: rgba(0,0,0,.2); }
+#theme { font-size: 20px; }
 main { padding: 14px 12px 40px; max-width: 760px; margin: 0 auto; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
 .card h2 { margin: 0 0 6px; font-size: 20px; }
@@ -70,6 +83,12 @@ header#top { padding-left: max(12px, env(safe-area-inset-left)); padding-right: 
 main#view { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 html { -webkit-text-size-adjust: 100%; }
 
+/* сложные термины */
+.item .row, .card .row { display: flex; align-items: flex-start; gap: 8px; }
+.item .row .t { flex: 1; }
+.star { background: transparent; border: 0; font-size: 26px; line-height: 1; padding: 0 4px; min-width: 40px; height: 30px; margin: -3px 0; color: var(--muted); cursor: pointer; }
+.star.on { color: #e0a800; }
+
 </style>
 </head>
 <body>
@@ -77,6 +96,7 @@ html { -webkit-text-size-adjust: 100%; }
   <button id="back" class="icon" aria-label="Назад">←</button>
   <div id="title">История России</div>
   <button id="chip" class="chip" hidden></button>
+  <button id="theme" class="icon" aria-label="Сменить тему"></button>
 </header>
 <main id="view"></main>
 <script>
@@ -103,6 +123,7 @@ window.DATA = {"terms": [{"term": "Археология", "definition": "Нау�
   var state = loadState();
   state.seenTerms = state.seenTerms || {};
   state.seenRulers = state.seenRulers || {};
+  state.hard = state.hard || {}; // сложные термины: { 'название термина': 1 }
   if (state.block != null && BLOCKS.indexOf(state.block) === -1) state.block = null;
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* пусто */ }
@@ -194,6 +215,23 @@ window.DATA = {"terms": [{"term": "Археология", "definition": "Нау�
     return found.slice(0, 60);
   }
 
+  function isHard(i) { return !!state.hard[TERMS[i].term]; }
+  function hardIdxs() {
+    var r = [];
+    for (var i = 0; i < TERMS.length; i++) if (isHard(i)) r.push(i);
+    return r;
+  }
+  function starBtn(i) {
+    var on = isHard(i);
+    return '<button class="star' + (on ? ' on' : '') + '" data-act="star" data-i="' + i + '" aria-label="' +
+      (on ? 'Убрать из сложных' : 'Добавить в сложные') + '">' + (on ? '★' : '☆') + '</button>';
+  }
+  function itemHtml(i, label, badge, open) {
+    var t = TERMS[i];
+    return '<div class="item' + (open ? ' open' : '') + '" data-act="toggle"><div class="row"><div class="t">' + label + esc(t.term) +
+      (badge ? '<span class="badge">Блок ' + t.block + '</span>' : '') + '</div>' + starBtn(i) + '</div><div class="d">' + esc(t.definition) + '</div></div>';
+  }
+
   function rulerHead(r) {
     return '<b>' + esc(r.name) + '</b>' + (r.life_dates ? ' <i>(' + esc(r.life_dates) + ')</i>' : '');
   }
@@ -207,6 +245,36 @@ window.DATA = {"terms": [{"term": "Археология", "definition": "Нау�
   var titleEl = document.getElementById('title');
   var backBtn = document.getElementById('back');
   var chipEl = document.getElementById('chip');
+  var themeBtn = document.getElementById('theme');
+
+  /* ---------- тема: авто (как в телефоне) → светлая → тёмная ---------- */
+  var THEMES = ['auto', 'light', 'dark'];
+  var THEME_ICON = { auto: '🌓', light: '☀️', dark: '🌙' };
+  var THEME_NAME = { auto: 'Тема: как в телефоне', light: 'Тема: светлая', dark: 'Тема: тёмная' };
+  function applyTheme() {
+    var th = THEMES.indexOf(state.theme) === -1 ? 'auto' : state.theme;
+    var root = document.documentElement;
+    if (th === 'auto') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', th);
+    themeBtn.textContent = THEME_ICON[th];
+    themeBtn.setAttribute('aria-label', THEME_NAME[th]);
+    themeBtn.title = THEME_NAME[th];
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      var c = getComputedStyle(root).getPropertyValue('--accent').trim();
+      if (c) meta.setAttribute('content', c);
+    }
+  }
+  themeBtn.addEventListener('click', function () {
+    var cur = THEMES.indexOf(state.theme) === -1 ? 0 : THEMES.indexOf(state.theme);
+    state.theme = THEMES[(cur + 1) % THEMES.length];
+    save(); applyTheme();
+  });
+  if (window.matchMedia) {
+    var mq = window.matchMedia('(prefers-color-scheme: dark)');
+    var onMq = function () { if (!state.theme || state.theme === 'auto') applyTheme(); };
+    if (mq.addEventListener) mq.addEventListener('change', onMq); else if (mq.addListener) mq.addListener(onMq);
+  }
+  applyTheme();
 
   function go(name, params, replace) {
     var entry = { name: name, params: params || {} };
@@ -242,6 +310,7 @@ window.DATA = {"terms": [{"term": "Археология", "definition": "Нау�
     html: function () {
       return '<div class="muted" style="margin:0 2px 10px">Справочник терминов и правителей. Сейчас выбрано: <b>' + esc(blockTitle(state.block)) + '</b></div>' +
         '<button class="btn" data-act="go" data-to="terms">📚 Термины</button>' +
+        '<button class="btn" data-act="go" data-to="hard">⭐ Сложные термины' + (hardIdxs().length ? '<span class="badge">' + hardIdxs().length + '</span>' : '') + '</button>' +
         '<button class="btn" data-act="go" data-to="rulers">👑 Правители</button>' +
         '<button class="btn" data-act="random-term">🎲 Случайный термин</button>' +
         '<button class="btn" data-act="random-ruler">🎲 Случайный правитель</button>' +
@@ -261,20 +330,31 @@ window.DATA = {"terms": [{"term": "Археология", "definition": "Нау�
       function draw() {
         var text = q.value, idxs, info, searching = norm(text) !== '';
         if (searching) { idxs = search(text); info = idxs.length ? 'Найдено: ' + idxs.length : ''; }
-        else { idxs = activeTerms(); info = blockTitle(state.block) + ' · ' + idxs.length + ' ' + plural(idxs.length, 'термин', 'термина', 'терминов') + '. Нажмите на термин, чтобы увидеть определение.'; }
+        else { idxs = activeTerms(); info = blockTitle(state.block) + ' · ' + idxs.length + ' ' + plural(idxs.length, 'термин', 'термина', 'терминов') + '. Нажмите на термин, чтобы увидеть определение, на ☆ — чтобы добавить в сложные.'; }
         document.getElementById('info').textContent = info;
         var h = '';
         if (!idxs.length) h = '<div class="empty">Ничего не нашёл. Попробуйте другое слово.</div>';
         for (var n = 0; n < idxs.length; n++) {
-          var t = TERMS[idxs[n]];
-          h += '<div class="item" data-act="toggle"><div class="t">' + (searching ? '' : (n + 1) + '. ') + esc(t.term) +
-            (searching ? '<span class="badge">Блок ' + t.block + '</span>' : '') + '</div><div class="d">' + esc(t.definition) + '</div></div>';
+          h += itemHtml(idxs[n], searching ? '' : (n + 1) + '. ', searching, false);
         }
         document.getElementById('list').innerHTML = h;
         if (searching && idxs.length === 1) document.querySelector('#list .item').classList.add('open');
       }
       q.addEventListener('input', draw);
       draw();
+    }
+  };
+
+  SCREENS.hard = {
+    title: function () { return 'Сложные термины'; },
+    html: function () {
+      var idxs = hardIdxs();
+      if (!idxs.length) return '<div class="empty">Пока пусто.<br>В списке «Термины» нажмите ☆ рядом с трудным термином — он появится здесь.</div>' +
+        '<button class="btn alt" data-act="go" data-to="terms">📚 К терминам</button>';
+      var h = '<div id="info" class="muted" style="margin:0 2px 10px">' + idxs.length + ' ' + plural(idxs.length, 'термин', 'термина', 'терминов') +
+        '. Нажмите на термин, чтобы увидеть определение, на ★ — чтобы убрать из списка.</div><div id="list">';
+      for (var n = 0; n < idxs.length; n++) h += itemHtml(idxs[n], (n + 1) + '. ', true, false);
+      return h + '</div>';
     }
   };
 
@@ -311,7 +391,7 @@ window.DATA = {"terms": [{"term": "Археология", "definition": "Нау�
           '<button class="btn alt" data-act="random-term-next">⏭ Следующий термин</button>';
       }
       if (p.answer) h += '<div class="card"><div class="label">✍️ Ваш ответ:</div><div class="def">' + esc(p.answer) + '</div></div>';
-      return h + '<div class="card"><div class="label">✅ Правильный ответ:</div><div class="def">' + esc(t.definition) + '</div></div>' +
+      return h + '<div class="card"><div class="row"><div class="label" style="flex:1">✅ Правильный ответ:</div>' + starBtn(p.i) + '</div><div class="def">' + esc(t.definition) + '</div></div>' +
         '<button class="btn primary" data-act="random-term-next">Следующий термин ▶️</button>' +
         '<button class="btn alt" data-act="go" data-to="terms">📚 Все термины</button>';
     }
@@ -442,6 +522,24 @@ window.DATA = {"terms": [{"term": "Археология", "definition": "Нау�
         break;
       case 'go': go(t.getAttribute('data-to')); break;
       case 'toggle': t.classList.toggle('open'); break;
+      case 'star':
+        var ti = Number(t.getAttribute('data-i')), key = TERMS[ti].term;
+        if (state.hard[key]) delete state.hard[key]; else state.hard[key] = 1;
+        save();
+        var on = !!state.hard[key];
+        t.classList.toggle('on', on);
+        t.textContent = on ? '★' : '☆';
+        t.setAttribute('aria-label', on ? 'Убрать из сложных' : 'Добавить в сложные');
+        if (stack[stack.length - 1].name === 'hard' && !on) {
+          var it = t.closest('.item'); if (it) it.parentNode.removeChild(it);
+          var left = document.querySelectorAll('#list .item').length;
+          if (!left) render();
+          else {
+            var inf = document.getElementById('info');
+            if (inf) inf.textContent = left + ' ' + plural(left, 'термин', 'термина', 'терминов') + '. Нажмите на термин, чтобы увидеть определение, на ★ — чтобы убрать из списка.';
+          }
+        }
+        break;
       case 'random-term': startTerm(false); break;
       case 'random-term-next': startTerm(true); break;
       case 'random-ruler': startRuler(false); break;
