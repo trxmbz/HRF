@@ -130,7 +130,7 @@ window.DATA = {"terms": [{"term": "Археология", "definition": "Нау�
   }
 
   // данные текущего запуска (не сохраняются)
-  var session = { lastTerm: null, lastRuler: null, uniquePool: null, uniqueTotal: 0, quizRight: 0, quizTotal: 0 };
+  var session = { lastTerm: null, lastRuler: null, termHist: [], rulerHist: [], uniquePool: null, uniqueTotal: 0, quizRight: 0, quizTotal: 0 };
 
   /* ---------- утилиты ---------- */
   function esc(s) {
@@ -372,10 +372,25 @@ window.DATA = {"terms": [{"term": "Археология", "definition": "Нау�
     }
   };
 
+  // кнопка «назад к предыдущему» (видна, только если есть что вспомнить)
+  function prevBtn(kind) {
+    var n = (kind === 'term' ? session.termHist : session.rulerHist).length;
+    return n ? '<button class="btn alt" data-act="' + kind + '-prev">◀️ Предыдущий ' + (kind === 'term' ? 'термин' : 'правитель') + '</button>' : '';
+  }
+  function goPrev(kind) {
+    var hist = kind === 'term' ? session.termHist : session.rulerHist;
+    if (!hist.length) return;
+    var i = hist.pop();
+    if (kind === 'term') { session.lastTerm = i; go('randomTerm', { i: i, revealed: false, answer: '' }, true); }
+    else { session.lastRuler = i; go('randomRuler', { i: i, revealed: false, answer: '' }, true); }
+  }
+
   // --- случайный термин ---
   function startTerm(replace) {
     var pool = activeTerms();
     if (!pool.length) { go('message', { text: 'В выбранном блоке терминов нет.' }, replace); return; }
+    if (!replace) session.termHist = [];
+    else if (session.lastTerm != null) { session.termHist.push(session.lastTerm); if (session.termHist.length > 50) session.termHist.shift(); }
     var i = pickWeighted(pool, function (k) { return TERMS[k].term; }, state.seenTerms, session.lastTerm);
     session.lastTerm = i; save();
     go('randomTerm', { i: i, revealed: false, answer: '' }, replace);
@@ -388,11 +403,11 @@ window.DATA = {"terms": [{"term": "Археология", "definition": "Нау�
       if (!p.revealed) {
         return h + '<textarea id="ans" placeholder="Напишите определение своими словами (необязательно)…"></textarea>' +
           '<button class="btn primary" data-act="reveal">👁 Показать ответ</button>' +
-          '<button class="btn alt" data-act="random-term-next">⏭ Следующий термин</button>';
+          '<button class="btn alt" data-act="random-term-next">⏭ Следующий термин</button>' + prevBtn('term');
       }
       if (p.answer) h += '<div class="card"><div class="label">✍️ Ваш ответ:</div><div class="def">' + esc(p.answer) + '</div></div>';
       return h + '<div class="card"><div class="row"><div class="label" style="flex:1">✅ Правильный ответ:</div>' + starBtn(p.i) + '</div><div class="def">' + esc(t.definition) + '</div></div>' +
-        '<button class="btn primary" data-act="random-term-next">Следующий термин ▶️</button>' +
+        '<button class="btn primary" data-act="random-term-next">Следующий термин ▶️</button>' + prevBtn('term') +
         '<button class="btn alt" data-act="go" data-to="terms">📚 Все термины</button>';
     }
   };
@@ -401,6 +416,8 @@ window.DATA = {"terms": [{"term": "Археология", "definition": "Нау�
   function startRuler(replace) {
     var pool = activeRulers();
     if (!pool.length) { go('message', { text: 'В выбранном блоке правителей нет. Выберите другой блок.' }, replace); return; }
+    if (!replace) session.rulerHist = [];
+    else if (session.lastRuler != null) { session.rulerHist.push(session.lastRuler); if (session.rulerHist.length > 50) session.rulerHist.shift(); }
     var i = pickWeighted(pool, function (k) { return RULERS[k].name; }, state.seenRulers, session.lastRuler);
     session.lastRuler = i; save();
     go('randomRuler', { i: i, revealed: false, answer: '' }, replace);
@@ -413,11 +430,11 @@ window.DATA = {"terms": [{"term": "Археология", "definition": "Нау�
       if (!p.revealed) {
         return h + '<textarea id="ans" placeholder="Напишите, что о нём знаете (необязательно)…"></textarea>' +
           '<button class="btn primary" data-act="reveal">👁 Показать ответ</button>' +
-          '<button class="btn alt" data-act="random-ruler-next">⏭ Следующий правитель</button>';
+          '<button class="btn alt" data-act="random-ruler-next">⏭ Следующий правитель</button>' + prevBtn('ruler');
       }
       if (p.answer) h += '<div class="card"><div class="label">✍️ Ваш ответ:</div><div class="def">' + esc(p.answer) + '</div></div>';
       return h + '<div class="card"><div class="label">✅ Правильный ответ:</div>' + rulerHead(r) + rulerBody(r) + '</div>' +
-        '<button class="btn primary" data-act="random-ruler-next">Следующий правитель ▶️</button>' +
+        '<button class="btn primary" data-act="random-ruler-next">Следующий правитель ▶️</button>' + prevBtn('ruler') +
         '<button class="btn alt" data-act="go" data-to="rulers">👑 Все правители</button>';
     }
   };
@@ -517,7 +534,7 @@ window.DATA = {"terms": [{"term": "Археология", "definition": "Нау�
         var b = t.getAttribute('data-b');
         state.block = b === 'all' ? null : Number(b);
         state.chosen = true; save();
-        session.uniquePool = null; session.lastTerm = null; session.lastRuler = null;
+        session.uniquePool = null; session.lastTerm = null; session.lastRuler = null; session.termHist = []; session.rulerHist = [];
         reset('home');
         break;
       case 'go': go(t.getAttribute('data-to')); break;
@@ -544,6 +561,8 @@ window.DATA = {"terms": [{"term": "Археология", "definition": "Нау�
       case 'random-term-next': startTerm(true); break;
       case 'random-ruler': startRuler(false); break;
       case 'random-ruler-next': startRuler(true); break;
+      case 'term-prev': goPrev('term'); break;
+      case 'ruler-prev': goPrev('ruler'); break;
       case 'unique-ruler': startUnique(false, false); break;
       case 'unique-next': startUnique(false, true); break;
       case 'unique-restart': startUnique(true, true); break;
